@@ -2,7 +2,7 @@
 // and any piece can be cut along any plane: it becomes two instances that each hide the other's half.
 import * as THREE from 'three';
 import { rng, MAT, makeMats, clamp } from './paint.js';
-import { U, WORLD, mat, caster } from './shared.js';
+import { U, WORLD, LITE, mat, caster } from './shared.js';
 import { field, roadAt, riverAt, yardAt, POND } from './land.js';
 
 const KINDS = ['box', 'cyl', 'cone', 'pyr', 'gable', 'ball'], HP = Math.PI / 2;
@@ -84,10 +84,11 @@ export function buildThings(noise) {
   for (let i = 0; i < 1300; i++) { const a = r(), d = Math.pow(r(), 1.5) * 5.5 - 1.5, side = r() * 4 | 0, [x, z] = side === 0 ? [(a * 2 - 1) * HX, -HZ + d] : side === 1 ? [(a * 2 - 1) * HX, HZ - d * .8 + 1] : side === 2 ? [-HX + d, (a * 2 - 1) * HZ] : [HX - d, (a * 2 - 1) * HZ]; plant(x, z, ['cedar', 'camphor', 'pine', 'bamboo', 'camphor', 'cedar', 'maple'][(noise.at(x * .02, z * .02) * 11 + r() * 1.6 | 0) % 7], 1 + r() * .5, true); }
   for (const [cx, cz, n, sp, ks] of [[-3, -8, 3, 3, ['cherry']], [13, -22.5, 9, 5, ['cherry', 'cherry', 'maple']], [23.6, -11.4, 7, 3.6, ['cherry', 'cherry', 'cherry']], [-9.6, 16.6, 6, 3.6, ['maple', 'pine', 'maple']], [-25.4, -4.4, 7, 4, ['pine', 'maple', 'pine']], [37, -25.6, 5, 4, ['maple', 'pine', 'maple']], [8.4, 11.2, 4, 2.4, ['cherry', 'pine', 'cherry']], [-27, 29, 6, 4, ['ginkgo', 'maple', 'ginkgo']], [-40, -18, 5, 3.6, ['cedar', 'camphor', 'cedar']], [9.4, 22.8, 5, 3, ['cherry', 'ginkgo', 'cherry']], [30.6, -11, 4, 3, ['pine', 'ginkgo', 'pine']], [-19.4, -19, 6, 3.6, ['maple', 'maple', 'camphor']], [19.6, 30.4, 5, 3.4, ['camphor', 'ginkgo', 'maple']], [-17.6, 9.6, 3, 2, ['cherry', 'cherry', 'pine']], [41, 26, 4, 3, ['maple', 'pine', 'camphor']], [13.8, -7.4, 3, 2, ['cherry', 'pine', 'cherry']]]) for (let i = 0, g = 0; i < n && g < 90; g++) { const a = r() * 6.283, d = Math.sqrt(r()) * sp; if (plant(cx + Math.cos(a) * d, cz + Math.sin(a) * d * .8, ks[r() * ks.length | 0], .85 + r() * .4)) i++; }
   for (let i = 0, g = 0; i < 16 && g < 900; g++) if (plant((r() - .5) * (WORLD.w - 14), (r() - .5) * (WORLD.h - 14), ['pine', 'maple', 'cherry', 'camphor', 'ginkgo'][r() * 5 | 0], .7 + r() * .4)) i++;
+  if (LITE) { const q = rng(77), keep = trees.filter(t => { const u = q(); return !t.edge || Math.max(Math.abs(t.x) - HX, Math.abs(t.z) - HZ) < -2.5 || u < .6; }); trees.length = 0; trees.push(...keep); }
   things.push(...trees);
 
   // --- one draw per shape, with room for the halves
-  const geos = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(.5, .5, 1, 12), cone: new THREE.ConeGeometry(.5, 1, 12), pyr: new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), ball: new THREE.IcosahedronGeometry(.5, 1), gable: new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-.5, 0), new THREE.Vector2(.5, 0), new THREE.Vector2(0, 1)]), { depth: 1, bevelEnabled: false }).translate(0, 0, -.5) };
+  const geos = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(.5, .5, 1, LITE ? 8 : 12), cone: new THREE.ConeGeometry(.5, 1, LITE ? 9 : 12), pyr: new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), ball: new THREE.IcosahedronGeometry(.5, 1), gable: new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-.5, 0), new THREE.Vector2(.5, 0), new THREE.Vector2(0, 1)]), { depth: 1, bevelEnabled: false }).translate(0, 0, -.5) };
   const VS = `
     attribute vec4 iQ, iP, iM, iC; attribute vec3 iS; varying vec4 vUvw; varying vec3 vN, vW; varying float vSt, vNight, vH, vCut; varying vec2 vB;
     vec3 rot(vec3 v, vec4 q) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -96,7 +97,7 @@ export function buildThings(noise) {
       vec3 an = abs(normal), d = iS; vec2 k;
       if (iM.y > 2.5) k = vec2(uv.x * floor(d.x * 1.6 + .5) * 4. / 7., 1. - uv.y * max(1., d.x * .2)); else if (iM.y > 1.5) k = an.y > .5 ? vec2(position.x * d.x, position.z * d.z) * .8 : uv; else if (iM.y > .5) k = an.x > .5 ? vec2(position.z + .5, .5 - position.y) : an.z > .5 ? vec2(position.x + .5, .5 - position.y) : uv * 1.5;
       else k = an.y > .5 ? position.xz * d.xz * .55 : an.x > .5 ? position.zy * d.zy * .55 : position.xy * d.xy * .55; 
-      vUvw = vec4(k, iM.x, iM.w); vSt = texture2D(uStain, wuv(iP.xz)).b; vNight = iM.z; vW = w; vB = iP.xz; vH = w.y;
+      vUvw = vec4(k, iM.x, iM.w); vSt = texture2D(uStain, wuv(iP.xz)).b; vNight = iM.z; vW = w; vB = iP.xz; vH = w.y;${LITE ? '\n      #ifndef SHADOW\n        vB.x = cloud(iP.xz);\n      #endif' : ''}
       #ifdef SHADOW
         w.xz += uSun * max(w.y, 0.); w.y = 0.;
       #endif
@@ -112,7 +113,7 @@ export function buildThings(noise) {
       // inside everything there is already night
       if (!gl_FrontFacing) { vec2 q = vec2(vW.x, vW.z - vW.y * .9); gl_FragColor = vec4(nightSky(q * 2.) * 1.15 + stars(q * 2.2, .9) + vec3(.03, .02, .07), peek(vW.z)); return; }
       vec3 c = texture(uMats, vUvw.xyz).rgb, n = normalize(vN); float b = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * .16).b - .5;
-      float l = dot(n, normalize(vec3(-.62, .7, .4))), s = 1. - smoothstep(.06, .2, l + b * .22); s = max(s, cloud(vB) * .9);
+      float l = dot(n, normalize(vec3(-.62, .7, .4))), s = 1. - smoothstep(.06, .2, l + b * .22); s = max(s, ${LITE ? 'vB.x' : 'cloud(vB)'} * .9);
       vec3 day = c * mix(uLit * (1. + .1 * step(.8, n.y)), uShade * vec3(1.08, 1., .98), s); day *= mix(.72, 1., smoothstep(0., .55, vH + b * .3));
       float nt = max(smoothstep(.35, .95, vSt) * .8 * (1. - smoothstep(.0, .5, vUvw.w)), vNight); vec3 nite = nightTint(c) * 1.1; bool lamp = abs(vUvw.z - ${MAT.cloth}.) < .1; if (lamp || abs(vUvw.z - ${MAT.shoji}.) < .1) nite = mix(nite, lamp ? vec3(1., .66, .3) : vec3(1., .78, .42), smoothstep(.55, .8, c.g) * (1. - vNight));
       vec3 o = dusk(day, nite, nt); o = mix(o, vec3(1., .6, .42), smoothstep(.09, .0, vCut) * .75); o = mix(o, vec3(.92, .985, 1.), smoothstep(.09, .02, vCut) * smoothstep(.55, 1., vUvw.w));
@@ -125,7 +126,7 @@ export function buildThings(noise) {
     const at = (n) => new THREE.InstancedBufferAttribute(new Float32Array(N * n), n), B = buf[k] = { iP: at(4), iQ: at(4), iS: at(3), iM: at(4), iC: at(4), g, n: L.length };
     for (const a of ['iP', 'iQ', 'iS', 'iM', 'iC']) { B[a].setUsage(THREE.DynamicDrawUsage); g.setAttribute(a, B[a]); }
     for (const p of L) { B.iS.array.set([p.sx, p.sy, p.sz], p.i * 3); B.iM.array.set([p.m, p.t, 0, 0], p.i * 4); } for (let i = 0; i < N; i++) B.iC.array[i * 4 + 3] = 9;
-    const m = new THREE.Mesh(g, mat(VS, FS, ex, { side: 2, alphaToCoverage: true })); m.frustumCulled = false; m.renderOrder = 1; group.add(m, caster(g, VS, ex, {}, FS));
+    const m = new THREE.Mesh(g, mat(VS, FS, ex, { side: 2, alphaToCoverage: true })); m.frustumCulled = false; m.renderOrder = 1; group.add(m, caster(g, VS, ex, { still: true }, FS));
   }
   const write = (p, sc = 1) => { const B = buf[p.k], i = p.i * 4; B.iP.array[i] = p.x; B.iP.array[i + 1] = p.y; B.iP.array[i + 2] = p.z; B.iP.array[i + 3] = sc; B.iQ.array.set(p.q, i); B.dirty = true; };
   const look = (p, k, v) => { buf[p.k].iM.array[p.i * 4 + k] = v; buf[p.k].dirtyM = true; }, night = (p, v) => look(p, 2, v), plane = (p, a, b, c, d) => { buf[p.k].iC.array.set([a, b, c, d], p.i * 4); buf[p.k].dirtyM = true; };

@@ -1,7 +1,7 @@
 // Ink: one brush-stroke system draws the ronin's cloth, his scarf, every splinter and petal.
 import * as THREE from 'three';
 import { rng, makeStrokes, lerp, clamp } from './paint.js';
-import { U, mat, caster, WORLD } from './shared.js';
+import { U, LITE, mat, caster, WORLD } from './shared.js';
 
 let TEX = null;
 export const INK = `
@@ -37,21 +37,21 @@ const FS = INK + `
     #endif
   }`;
 export class Strokes {
-  constructor(max, uM = new THREE.Matrix4()) {
+  constructor(max, uM = new THREE.Matrix4(), dark = true) {
     TEX ||= makeStrokes(); this.max = max; this.n = 0;
     const q = new THREE.PlaneGeometry(1, 1, 5, 1); q.translate(.5, 0, 0); const g = this.geo = new THREE.InstancedBufferGeometry(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
     const at = (n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
     g.setAttribute('iP', this.P = at(4)); g.setAttribute('iD', this.D = at(4)); g.setAttribute('iC', this.C = at(4)); g.setAttribute('iE', this.E = at(1));
     const ex = this.u = { uM: { value: uM }, uK: { value: 1 }, uStroke: { value: TEX }, uMoon: { value: 0 } };
-    this.mesh = new THREE.Mesh(g, mat(VS, FS, ex, { side: 2, alphaToCoverage: true })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.shadow = caster(g, VS, ex, {}, FS); this.group = new THREE.Group(); this.group.add(this.mesh, this.shadow);
+    this.mesh = new THREE.Mesh(g, mat(VS, FS, ex, { side: 2, alphaToCoverage: true })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.shadow = caster(g, VS, ex, {}, FS); this.group = new THREE.Group(); this.group.add(this.mesh); if (dark) this.group.add(this.shadow);
   }
   put(x, y, z, w, dx, dy, dz, tone, r, g, b, mode, seed) { const i = this.n++; if (i >= this.max) { this.n = this.max; return; } const j = i * 4, P = this.P.array, D = this.D.array, C = this.C.array; P[j] = x; P[j + 1] = y; P[j + 2] = z; P[j + 3] = w; D[j] = dx; D[j + 1] = dy; D[j + 2] = dz; D[j + 3] = tone; C[j] = r; C[j + 1] = g; C[j + 2] = b; C[j + 3] = mode; this.E.array[i] = seed; }
-  flush() { this.geo.instanceCount = this.n; for (const a of [this.P, this.D, this.C, this.E]) a.needsUpdate = true; }
+  flush() { this.geo.instanceCount = this.n; for (const a of [this.P, this.D, this.C, this.E]) { if (LITE) { a.clearUpdateRanges(); if (!this.n) continue; a.addUpdateRange(0, this.n * a.itemSize); } a.needsUpdate = true; } }
 }
 
 // ---------- loose strokes: flakes of night, spikes, splinters, petals, wool, spray
 export function buildShards(max = 1100) {
-  const S = new Strokes(max), live = [], r = Math.random, api = { group: S.group, live, S };
+  const S = new Strokes(max, undefined, !LITE), live = [], r = Math.random, api = { group: S.group, live, S };
   const add = (o) => { if (live.length >= max) live.shift(); o.age = 0; o.s = r(); live.push(o); return o; };
   api.flake = (x, y, z, vx, vy, vz, len, w, life, tone = .35 + r() * .4) => add({ x, y, z, vx, vy, vz, len, w, life, tone, c: null, g: -1.2, dr: 1.6, k: 0 });
   api.spike = (x, z, dx, dy, dz, len, w, life, wait = 0) => add({ x, y: -.05, z, dx, dy, dz, len, w, life, wait, tone: .3 + r() * .5, c: null, k: 1 });
@@ -80,7 +80,7 @@ export function buildStain(renderer) {
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { uNoise: U.uNoise, uWorld: U.uWorld }, vertexShader: `attribute vec4 iA, iB; uniform vec2 uWorld; varying vec2 q; varying vec4 vB; varying float vS; void main() { q = position.xy; vB = iB; vS = iA.w; gl_Position = vec4((iA.xy + q * iA.z) / uWorld * 2., 0., 1.); }`,
     fragmentShader: `uniform sampler2D uNoise; varying vec2 q; varying vec4 vB; varying float vS; void main() { float r = length(q), a = atan(q.y, q.x) / 6.2832; float n = texture2D(uNoise, vec2(a, vS)).g * .6 + texture2D(uNoise, vec2(a * 2., vS + .37)).b * .5, e = 1. - vB.w * clamp(n, 0., 1.); float k = smoothstep(e, e * .45, r) * vB.z; vec2 d = vB.w > .3 ? q / max(r, .01) : vB.xy; gl_FragColor = vec4(d * .5 + .5, 1., k); }` }));
   m.frustumCulled = false; const sc = new THREE.Scene(), cam = new THREE.Camera(); sc.add(m); let n = 0; U.uStain.value = rt.texture;
-  const CW = WORLD.w * 2, CH = WORLD.h * 2, cells = new Uint8Array(CW * CH), PAD = 5; let filled = 0; const total = (CW - PAD * 2) * (CH - PAD * 2), blooms = [];
+  const CW = WORLD.w * 2, CH = WORLD.h * 2, cells = new Uint8Array(CW * CH), PAD = 5; let filled = 0, odd = false; const total = (CW - PAD * 2) * (CH - PAD * 2), blooms = [];
   const s = {
     clear() { renderer.setRenderTarget(rt); renderer.setClearColor(0x808000, 1); renderer.clear(); renderer.setRenderTarget(null); cells.fill(0); filled = 0; n = 0; blooms.length = 0; },
     stamp(x, z, r, dx, dz, a, rag, seed = .5) { if (n >= max) return; A.array.set([x, z, r, seed], n * 4); B.array.set([dx, dz, a, rag], n * 4); n++; },
@@ -89,7 +89,7 @@ export function buildStain(renderer) {
     bloom(x, z, r, wait = 0) { blooms.push({ x, z, r, t: -wait, s: Math.random() }); },
     at(x, z) { const i = Math.floor((x / WORLD.w + .5) * CW), j = Math.floor((z / WORLD.h + .5) * CH); return i < 0 || j < 0 || i >= CW || j >= CH ? 0 : cells[j * CW + i]; },
     get share() { return filled / total; },
-    step(dt) { for (let i = blooms.length - 1; i >= 0; i--) { const b = blooms[i], was = b.t; b.t += dt; if (b.t < 0) continue; const k = Math.min(1, b.t / .5), e = 1 - Math.pow(1 - k, 3); s.stamp(b.x, b.z, b.r * (.25 + e), 0, 0, .55, .55, b.s); s.cover(b.x, b.z, b.r * (.2 + e * .62)); if (k >= 1) blooms.splice(i, 1); } if (!n) return; g.instanceCount = n; A.needsUpdate = B.needsUpdate = true; renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(null); n = 0; },
+    step(dt) { for (let i = blooms.length - 1; i >= 0; i--) { const b = blooms[i], was = b.t; b.t += dt; if (b.t < 0) continue; const k = Math.min(1, b.t / .5), e = 1 - Math.pow(1 - k, 3); s.stamp(b.x, b.z, b.r * (.25 + e), 0, 0, .55, .55, b.s); s.cover(b.x, b.z, b.r * (.2 + e * .62)); if (k >= 1) blooms.splice(i, 1); } if (!n || LITE && n < 60 && (odd = !odd)) return; g.instanceCount = n; A.needsUpdate = B.needsUpdate = true; renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(null); n = 0; },
   };
   return s;
 }

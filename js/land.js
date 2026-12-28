@@ -1,7 +1,7 @@
 // The valley: where things are, the painted ground, grass, and trees.
 import * as THREE from 'three';
 import { rng, lerp, clamp, sstep, hex, cv, makeTufts, makeLeaves, TUFT } from './paint.js';
-import { WORLD, U, mat, caster } from './shared.js';
+import { WORLD, U, LITE, mat, caster } from './shared.js';
 
 const W = WORLD.w, H = WORLD.h;
 const spline = (pts, n = 14) => { const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], 0, p[1]))); return c.getPoints(pts.length * n).map(p => [p.x, p.z]); };
@@ -27,6 +27,29 @@ const GX = 224, GZ = 168, bake = (fn) => { const a = new Float32Array(GX * GZ * 
 export const roadAt = bake(roadRaw), riverAt = bake(riverRaw);
 export const yardAt = (x, z) => Math.min(...YARD.map(([a, b, c, d]) => (Math.hypot((x - a) / c, (z - b) / d) - 1) * 5));
 
+// the same ground for a phone: half the reading, and the parts that only matter in one place are only worked out there
+const GROUND = `
+  varying vec2 vP;
+  void main() {
+    vec2 uv = wuv(vP); vec4 n = texture2D(uNoise, vP * .09); vec3 c = texture2D(uGround, uv).rgb * (1. + (texture2D(uNoise, vP * .57).b - .5) * .2); float z = texture2D(uZone, uv).r, wet = smoothstep(.46, .54, z);
+    if (wet > 0.) {
+      vec2 q = vec2(vP.y + (n.r - .5) * 3., vP.x + (n.g - .5) * 2.2 + sin(vP.y * .16) * 1.6); float a = texture2D(uNoise, vec2(q.x * .035 - uTime * .035, q.y * .16)).g, b = texture2D(uNoise, vec2(q.x * .05 - uTime * .052, q.y * .22 + .4)).b;
+      c = mix(c, vec3(.2, .56, .65), smoothstep(.55, .9, z) * .45 * wet); c = mix(c, vec3(.62, .87, .83), smoothstep(.56, .6, a * .6 + b * .42) * .6 * wet); c = mix(c, vec3(.97, .99, .93), smoothstep(.655, .675, a * .55 + b * .47) * wet); c = mix(c, vec3(.95, .98, .92), smoothstep(.07, .0, abs(z - .56 - (b - .5) * .1)) * .75);
+    }
+    float sun = sunAt(vP), s = max(smoothstep(.3, .62, sun + (n.b - .5) * .55) * .92, cloud(vP));
+    if (uRing.w > .01) { float rd = length(vP - uRing.xy) - uRing.z; c += vec3(.5, .42, .3) * uRing.w * exp(-rd * rd * 1.6); }
+    vec3 day = c * mix(uLit, uShade, s); float st = texture2D(uStain, uv).b;
+    if (st > .02) {
+      st = st + (n.b * .6 + n.g * .4 - .5) * .62 * smoothstep(0., .25, st) * smoothstep(1.05, .7, st);
+      if (st > .1) { vec3 sky = nightSky(vP) + nightTint(c) * .2 + stars(vP, 1.) * (1. - .55 * s); sky *= mix(1., .62, s); sky = mix(sky, sky * 1.3 + vec3(.02, .05, .1), wet * .5); day = dusk(day, sky, st); }
+    }
+    vec2 e = abs(vP) - uWorld * .5; float ed = max(e.x, e.y);
+    if (ed > -5.) {
+      ed += (texture2D(uNoise, vP * .021).b - .5) * 5. + (texture2D(uNoise, vP.yx * vec2(.012, .11)).b - .5) * 2.4; vec3 pap = vec3(.955, .92, .85) + (n.b - .5) * .05 + (texture2D(uNoise, vP * .43).b - .5) * .05;
+      day = mix(day, pap * mix(vec3(1.), uShade * vec3(1.18, 1.12, 1.02), sun * .55), smoothstep(.9, 1.15, ed)); day = mix(day, day * vec3(.93, .87, .8), smoothstep(1.15, 1.3, ed) * smoothstep(1.7, 1.3, ed) * .7);
+    }
+    gl_FragColor = vec4(day, 1.);
+  }`;
 export function paintGround(noise, px) {
   const [c, g] = cv(px, Math.round(px * H / W)), k = px / W, r = rng(3);
   const [zc, zg] = cv(768, Math.round(768 * H / W)), zi = zg.createImageData(zc.width, zc.height);
@@ -64,7 +87,7 @@ export function paintGround(noise, px) {
   U.uGround.value = mk(G, c.width, c.height); U.uZone.value = mk(zi.data, zc.width, zc.height);
 
   const geo = new THREE.PlaneGeometry(W * 2.4, H * 2.8).rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, mat(`varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, `
+  const m = new THREE.Mesh(geo, mat(`varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, LITE ? GROUND : `
     varying vec2 vP;
     void main() {
       vec2 uv = wuv(vP); vec3 c = texture2D(uGround, uv).rgb; vec4 n = texture2D(uNoise, vP * .09), z = texture2D(uZone, uv);
@@ -87,14 +110,35 @@ export function paintGround(noise, px) {
       float pt = smoothstep(.9, 1.15, ed); day = mix(day, pap * mix(vec3(1.), uShade * vec3(1.18, 1.12, 1.02), texture2D(uShadow, gl_FragCoord.xy / uRes).r * .55), pt); day = mix(day, day * vec3(.93, .87, .8), smoothstep(1.15, 1.3, ed) * smoothstep(1.7, 1.3, ed) * .7);
       gl_FragColor = vec4(day, 1.);
     }`));
-  m.frustumCulled = false; return m;
+  m.frustumCulled = false; if (LITE) m.renderOrder = 9; return m;
 }
 
+// a tuft on a phone: light, shade, gust and colour are settled once per tuft, and the pixel only reads the brush
+const BLADE_V = `
+  attribute vec4 iA; attribute vec2 iB; attribute vec4 iC; varying vec2 vUv, vSh; varying vec3 vG, vFl, vNi, vLi; varying float vH, vSt;
+  void main() {
+    vec2 p = iA.xy; float y = position.y, seed = iB.y, cell = iB.x; vec4 st = texture2D(uStain, wuv(p)); vUv = (vec2(mod(cell, 4.), floor(cell / 4.)) + vec2(uv.x * .97 + .015, .985 - y * .97)) / vec2(4., 2.);
+    float g = texture2D(uNoise, p * .012 + vec2(-uTime * .05, uTime * .018)).r, gust = smoothstep(.5, .72, g) * y, down = smoothstep(.2, .75, st.b), k = y * y;
+    vec2 push = (st.rg * 2. - 1.) * down * 1.05, d = p - uWolf.xy; float l = length(d), nw = smoothstep(uWolf.z * 1.25, uWolf.z * .3, l) * uWolf.w; push += d / max(l, .1) * nw * 1.1;
+    if (uRing.w > .01) { float rr = length(p - uRing.xy) - uRing.z; push += normalize(p - uRing.xy + .001) * exp(-rr * rr * .8) * uRing.w * 1.5; }
+    float h = iA.w * (1. - .5 * down) * (1. - .45 * min(clamp(length(push), 0., 1.2), 1.)) * (1. - uPx * smoothstep(.2, .6, st.b));
+    vec3 w = vec3(p.x + position.x * iA.z * 1.22, y * h, p.y - y * h * .32); w.xz += push * k * iA.w * .8; w.x += (sin(uTime * 1.9 + p.x * .5 + p.y * .23 + seed * 2.) * .06 + (g - .4) * .42) * k * iA.w;
+    float sh = max(smoothstep(.25, .7, sunAt(p)) * .92, cloud(p)); vec3 gr = texture2D(uGround, wuv(p)).rgb;
+    vH = y; vSt = st.b + (seed - .5) * .16 * step(.05, st.b); vG = gr * mix(.96, 1.03, y) + iC.a + (seed - .5) * .07 + gust * vec3(.13, .12, .05); vFl = iC.rgb; vLi = mix(uLit, uShade, sh); vSh = vec2(mix(1., .7, sh), uPx * .6);
+    vNi = vSt > .16 ? mix(nightSky(p), nightTint(vG) * 1.12 + vec3(.03, .02, .07) * y, y * .85) : vec3(0.); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
+  }`, BLADE_F = `
+  varying vec2 vUv, vSh; varying vec3 vG, vFl, vNi, vLi; varying float vH, vSt; uniform sampler2D uTuft;
+  void main() {
+    vec4 t = texture2D(uTuft, vUv); float a = clamp((t.a - .45) / max(fwidth(t.a), .001) + .5, 0., 1.); if (a < .1) discard;
+    float l = floor(t.r * 4. + .5) / 4.; vec3 c = vG + (l - .42) * vec3(.3, .3, .13) * vH; c = mix(c, vFl * (.62 + .5 * l), t.g * step(.01, vFl.r + vFl.g)); c = mix(c, vG, vSh.y * (1. - t.g)); c *= vLi;
+    if (vSt > .16) c = dusk(c, (vNi + vec3(.2, .25, .42) * vH * vH * vH * l * .55) * vSh.x, vSt);
+    gl_FragColor = vec4(c, a);
+  }`;
 // ---------- grass, wheat, lavender, flowers: one card per tuft, kept in tiles so off-screen tiles cost nothing
 export function growGrass(noise, dense) {
   const r = rng(11), TX = 8, TZ = 6, tiles = Array.from({ length: TX * TZ }, () => []);
   const add = (x, z, w, h, cell, col, bright) => { const i = clamp(Math.floor((x / W + .5) * TX), 0, TX - 1) + TX * clamp(Math.floor((z / H + .5) * TZ), 0, TZ - 1); tiles[i].push([x, z, r() < .5 ? -w : w, h, cell, r(), ...col, bright]); };
-  const step = dense ? .43 : .54, NO = [0, 0, 0];
+  const step = LITE ? .68 : dense ? .43 : .54, NO = [0, 0, 0];
   const POP = [0x7a6ad6, 0xf6a6b8, 0x9a86e6, 0xffd05c].map(hex), RED = [0xe2321f, 0xf0482c, 0xc92420].map(hex), WHT = [1, .97, .88];
   for (let z = -H / 2; z < H / 2; z += step) for (let x = -W / 2; x < W / 2; x += step) {
     const X = x + (r() - .5) * step * 1.5, Z = z + (r() - .5) * step * 1.5; if (Math.max(Math.abs(X) - W / 2, Math.abs(Z) - H / 2) + (noise.at(X * .021, Z * .021) - .5) * 3 > -.4) continue; const ro = roadAt(X, Z)[0], ri = riverAt(X, Z)[0], y = yardAt(X, Z); if (ri < .35 || ro < .05) continue;
@@ -115,9 +159,9 @@ export function growGrass(noise, dense) {
     else if ((ri < 4 || ro < 1) && n > .5 && u < .72) add(X, Z, 1, .85 + r() * .3, TUFT.lily, RED[r() * 3 | 0], .02);
     else add(X, Z, 1.05 + r() * .5, (.6 + r() * .5) * (.75 + n * .7), [0, 1, 2, 2, 0, 3][r() * 6 | 0], NO, .03 + (n - .5) * .1);
   }
-  const base = new THREE.PlaneGeometry(1, 1, 1, 3); base.translate(0, .5, 0);
+  const base = new THREE.PlaneGeometry(1, 1, 1, LITE ? 2 : 3); base.translate(0, .5, 0);
   const tufts = makeTufts(), group = new THREE.Group();
-  const M = mat(`
+  const M = LITE ? mat(BLADE_V, BLADE_F, { uTuft: { value: tufts } }, { side: 2, alphaToCoverage: true }) : mat(`
     attribute vec4 iA; attribute vec2 iB; attribute vec4 iC; varying vec2 vUv, vP; varying float vH, vShade, vSt, vGust, vBr; varying vec3 vFl;
     void main() {
       vec2 p = iA.xy; float y = position.y, seed = iB.y; vec4 st = texture2D(uStain, wuv(p));
@@ -144,12 +188,14 @@ export function growGrass(noise, dense) {
     }`, { uTuft: { value: tufts } }, { side: 2, alphaToCoverage: true });
   let count = 0;
   tiles.forEach((t, i) => {
-    if (!t.length) return; t.sort((a, b) => b[1] - a[1]); // near rows first, so hidden ones are skipped by the depth test
+    if (!t.length) return; t.sort(LITE ? (a, b) => a[5] - b[5] : (a, b) => b[1] - a[1]); // near rows first, so hidden ones are skipped by the depth test
     const g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv); g.instanceCount = t.length; count += t.length;
     g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(t.flatMap(q => q.slice(0, 4))), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(t.flatMap(q => q.slice(4, 6))), 2)); g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(t.flatMap(q => q.slice(6, 10))), 4));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(((i % TX + .5) / TX - .5) * W, .5, ((Math.floor(i / TX) + .5) / TZ - .5) * H), Math.hypot(W / TX, H / TZ) / 2 + 4);
-    const m = new THREE.Mesh(g, M); m.renderOrder = 3; group.add(m);
+    const m = new THREE.Mesh(g, M); m.renderOrder = 3; group.add(m); g.userData.n = t.length;
   });
+  // a slower phone keeps some of the tufts, evenly, everywhere
+  group.userData.keep = (k) => { for (const m of group.children) m.geometry.instanceCount = Math.ceil(m.geometry.userData.n * k); };
   group.userData.count = count; return group;
 }
 
@@ -223,8 +269,11 @@ export function growTrees(list) {
         vec3 day = c * mix(uLit, uShade, vSh); gl_FragColor = vec4(dusk(day, nightTint(c) * 1.15, max(smoothstep(.3, 1., vSt) * .9, vGone * .9)), a);
       #endif
     }`;
-  const leaves = new THREE.Mesh(lg, mat(LV, LF, ex, { side: 2, alphaToCoverage: true })); leaves.frustumCulled = false; leaves.renderOrder = 2;
-  const cyl = new THREE.CylinderGeometry(.6, 1, 1, 9, 6, true); cyl.translate(0, .5, 0); const tg = new THREE.InstancedBufferGeometry(); tg.index = cyl.index; tg.setAttribute('position', cyl.attributes.position); tg.setAttribute('normal', cyl.attributes.normal); tg.instanceCount = trunks.length; tg.setAttribute('iA', at(trunks, 0, 4)); tg.setAttribute('iB', at(trunks, 4, 8)); tg.setAttribute('iO', at(trunks, 8, 12));
+  const LV2 = LV.replace('uniform float uKind', `uniform vec3 uPal[${SPECIES.length * 4}]; varying vec3 vC0, vC1; varying float vA; uniform float uKind`).replace('vec4 v = viewMatrix * vec4(w, 1.); v.xy += o; gl_Position = projectionMatrix * v;', `vec4 v = viewMatrix * vec4(w, 1.); vA = peekV(projectionMatrix * v, vB.y + 1.); v.xy += o; gl_Position = projectionMatrix * v; float tone = ((vL - .5) * 1.25 + .5 + (vSeed - .5) * .12) * 4.; int base = int(vSp + .5) * 4; vec3 lit = mix(uLit, uShade, vSh); vC0 = uPal[base + int(clamp(tone - .5, 0., 3.))] * lit; vC1 = uPal[base + int(clamp(tone + .5, 0., 3.))] * lit; vSt = max(smoothstep(.3, 1., vSt) * .9, vGone * .9);`), LF2 = `
+    uniform sampler2D uLeaf; varying vec2 vUv; varying vec3 vC0, vC1; varying float vA, vSt;
+    void main() { vec4 t = texture2D(uLeaf, vUv); float a = clamp((t.a - .45) / max(fwidth(t.a), .001) + .5, 0., 1.) * vA; if (a < .1) discard; vec3 c = mix(vC0, vC1, smoothstep(.46, .54, t.r)); if (vSt > .16) c = dusk(c, nightTint(c) * 1.15, vSt); gl_FragColor = vec4(c, a); }`;
+  const leaves = new THREE.Mesh(lg, mat(LITE ? LV2 : LV, LITE ? LF2 : LF, ex, { side: 2, alphaToCoverage: true })); leaves.frustumCulled = false; leaves.renderOrder = 2;
+  const cyl = new THREE.CylinderGeometry(.6, 1, 1, LITE ? 6 : 9, LITE ? 3 : 6, true); cyl.translate(0, .5, 0); const tg = new THREE.InstancedBufferGeometry(); tg.index = cyl.index; tg.setAttribute('position', cyl.attributes.position); tg.setAttribute('normal', cyl.attributes.normal); tg.instanceCount = trunks.length; tg.setAttribute('iA', at(trunks, 0, 4)); tg.setAttribute('iB', at(trunks, 4, 8)); tg.setAttribute('iO', at(trunks, 8, 12));
   const TV = FALL + `
     attribute vec4 iA, iB, iO; varying float vL, vSt, vSh, vY, vCut, vHeld, vBam, vH; varying vec2 vQ; varying vec3 vW;
     void main() {
@@ -249,7 +298,7 @@ export function growTrees(list) {
       #endif
     }`;
   const trunk = new THREE.Mesh(tg, mat(TV, TF, ex, { side: 2, alphaToCoverage: true })); trunk.frustumCulled = false;
-  const g = new THREE.Group(); g.add(leaves, trunk, caster(lg, LV, ex, {}, LF), caster(tg, TV, ex, {}, TF));
+  const g = new THREE.Group(); g.add(leaves, trunk, caster(lg, LV, ex, { still: true }, LF), caster(tg, TV, ex, { still: true }, TF));
   return { group: g, cards: cards.length,
     cut(t, dx, dz, h, steep, time) { const i = t.id * 4, j = (n + t.id) * 4; state[i + 1] = dx; state[i + 2] = dz; state[i + 3] = h; state[j] = time; state[j + 1] = steep; st.needsUpdate = true; },
     drop(t, time) { state[t.id * 4] = time; st.needsUpdate = true; }, reset: clear };
