@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dusk Ronin</title>
-<meta name="description" content="A 3D samurai browser game in a hand-painted valley of old Japan. Tap to dash and slice through bamboo, torii gates, houses, a pagoda and swordsmen. Nothing falls until the ronin sheathes his sword, then everything he cut comes apart at once and spills starry night across the painting. One minute a round, for phone and computer.">
+<meta name="description" content="A 3D samurai browser game in a hand-painted valley of old Japan. Tap to dash and slice through bamboo, torii gates, houses, a pagoda and swordsmen, and leap up to cut a fire-breathing dragon to pieces. Nothing falls until the ronin sheathes his sword, then everything he cut comes apart at once and spills starry night across the painting. One minute a round, for phone and computer.">
 <meta name="theme-color" content="#1c1733">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Dusk Ronin">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,6 +32,22 @@ body:not(.play) #chain{opacity:0}
 #hud b{font-size:clamp(40px,7cqmin,60px);line-height:.95;display:block;font-variant-numeric:tabular-nums}
 #hud b small{font-size:.5em}
 #hud span{font-weight:700;font-size:15px}
+#life{display:flex;align-items:center;gap:7px;margin-top:8px}
+#life svg{flex:none;width:19px;height:18px;fill:#f0513a}
+.bar{position:relative;flex:1;height:13px;background:rgba(246,237,220,.2);overflow:hidden}
+.bar i{position:absolute;inset:0;transform-origin:0 50%}
+#hpl{background:#f6eddc}#hpb{background:#e8402a}
+#life.heal #hpb{background:#7d9bff}#life.heal svg{fill:#9db4ff}#life.low svg{animation:beat .6s infinite}
+@keyframes beat{40%{transform:scale(1.35)}}
+#hurt{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 48%,rgba(200,24,12,.72) 118%);transition:opacity .4s}
+#hurt.low{opacity:.6}#hurt.hit{animation:hit .55s}
+@keyframes hit{0%{opacity:1.0}100%{opacity:0}}
+#foe{position:absolute;left:50%;bottom:calc(20px + var(--sb));transform:translate(-50%,10px);width:min(430px,calc(100cqw - 32px));background:rgba(28,23,51,.88);padding:7px 14px 12px;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;text-align:center;font-weight:700;line-height:1.35}
+#foe .bar{height:12px;margin-top:3px}#fl{background:#f6eddc}#fb{background:#e8402a}
+#far{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .2s;pointer-events:none}#far.show{opacity:1}
+#far svg{position:absolute;left:-24px;top:-24px;width:48px;height:48px}
+.fight #hint{bottom:calc(92px + var(--sb))}
+#foe[data-k=white] #fb{background:#ff9a5c}.play.fight #foe{opacity:1;transform:translate(-50%,0)}
 #chain{position:absolute;left:50%;top:calc(var(--s) + 92px);transform:translateX(-50%);opacity:0;transition:opacity .25s;font-size:clamp(20px,3.4cqmin,28px);color:var(--paper);line-height:1;background:rgba(28,23,51,.9);padding:4px 18px 8px;white-space:nowrap}
 #chain.show{opacity:1}
 #combo{font-size:2em;line-height:1;vertical-align:-.08em;margin-right:2px;display:inline-block;animation:pop .22s}
@@ -73,7 +89,10 @@ button:focus-visible{outline:3px solid var(--dusk);outline-offset:3px}
 #sheet p{font-size:14.5px;line-height:1.4;margin-top:8px;color:#e6dff2}
 .set[hidden]{display:none}
 .touch.play #hint{bottom:calc(14px + var(--sb));max-width:calc(100cqw - 330px);font-size:15px;padding:8px 15px 9px}
-@container (max-width:560px){.touch.play #hint{bottom:calc(176px*var(--z));max-width:calc(100cqw - 28px)}}
+#bs[data-k=o] .disc{fill:#ffc31f;stroke:#fff}#bs[data-k=o] path{fill:#1c1733}#bs[data-k=o] .cap{color:#1c1733}#bs[data-k=o]::before{content:"";position:absolute;inset:-5px;border-radius:50%;border:6px solid #fff;animation:ping .55s infinite;pointer-events:none}@keyframes ping{from{transform:scale(1);opacity:.95}to{transform:scale(1.42);opacity:0}}
+.touch.play #foe{bottom:calc(12px + var(--sb));width:min(330px,calc(100cqw - 330px))}.touch.play.fight #hint{bottom:calc(74px + var(--sb))}.touch #life{margin-top:4px}.touch #life .bar{min-width:84px}
+@container (max-width:560px){.touch.play #foe{bottom:calc(166px*var(--z));width:calc(100cqw - 90px)}.touch.play.fight #hint{bottom:calc(228px*var(--z))}.touch.play #hint{bottom:calc(176px*var(--z));max-width:calc(100cqw - 28px)}}
+@container (max-height:480px) and (min-width:561px){#card{bottom:8px;width:min(780px,calc(100cqw - 24px));padding:9px 12px 10px 20px;gap:0 18px}#card h2{font-size:32px;padding-top:4px;max-width:200px}#card p{font-size:14px;line-height:1.3}#card .big{font-size:16px}#card button{min-width:104px;font-size:15px}}
 @container (max-height:480px){#ways{bottom:calc(74px + var(--sb))}.set{min-height:46px;font-size:15px;gap:8px}.set small{display:none}.set button{min-height:38px;min-width:58px;padding:0 9px;font-size:14px}#sheet>div{padding:12px 18px 14px;width:min(720px,calc(100cqw - 20px))}#sheet h2{font-size:30px;margin-bottom:4px}#sets{display:grid;grid-template-columns:1fr 1fr;gap:0 26px}.touch #hud{padding:6px 12px 7px}.touch #hud b{font-size:32px}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important;animation:none!important}}
 </style>
@@ -84,7 +103,10 @@ button:focus-visible{outline:3px solid var(--dusk);outline-offset:3px}
 <canvas id="c" aria-label="A painted valley of old Japan seen from above, and a lone swordsman in a wide straw hat"></canvas>
 <div id="load" class="brush">Painting the valley…</div>
 <div id="title"><h1 class="brush">Dusk Ronin</h1><p>Nothing falls until he sheathes the sword.</p></div>
-<div id="hud"><b class="num"><i id="pct" style="font-style:normal">0</i><small>%</small></b><span>of the valley is night</span></div>
+<div id="hud"><b class="num"><i id="pct" style="font-style:normal">0</i><small>%</small></b><span>of the valley is night</span><div id="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M10 17.5 1.8 9.4A4.9 4.9 0 0 1 8.7 2.5L10 3.8l1.3-1.3a4.9 4.9 0 0 1 6.9 6.9z"/></svg><div class="bar"><i id="hpl"></i><i id="hpb"></i></div></div></div>
+<div id="hurt" aria-hidden="true"></div>
+<div id="far" aria-hidden="true"><svg viewBox="-24 -24 48 48"><circle r="17" fill="#1c1733" fill-opacity=".9"/><path d="M22 0 6-10 9 0 6 10z" fill="#ff5a3c"/><path d="M-9 0A5 5 0 0 1 1 0 5 5 0 0 1-9 0" fill="#ffd24a"/><path d="M-4-4.500V4.500" stroke="#1c1733" stroke-width="2.200"/></svg></div>
+<div id="foe"><span id="fn">Red dragon</span><div class="bar"><i id="fl"></i><i id="fb"></i></div></div>
 <div id="chain" class="num"><span id="combo">0</span> cut</div>
 <svg id="arc" viewBox="0 0 200 84" aria-hidden="true"><path d="M-2 82A102 74 0 0 1 202 82z" fill="#1c1733" fill-opacity=".86"/><path d="M12 70A88 58 0 0 1 188 70" fill="none" stroke="#f6eddc" stroke-opacity=".65" stroke-width="2.5" stroke-dasharray="1 7" stroke-linecap="round"/><path d="M182 62a10 10 0 1 0 10 13 8 8 0 0 1-10-13z" fill="#dfe4ff"/><g id="sun"><circle r="10" fill="#ffe08a"/></g><text id="secs" x="100" y="68">60</text></svg>
 <div id="hint" role="status"></div>

@@ -45,7 +45,7 @@ const THIN = LITE ? FULL
   .replace(/vec3 stars\([\s\S]*?return o \* k;\n}/, `vec3 stars(vec2 p, float k) { vec2 q = p * 1.15, c = floor(q); float h = h21(c); if (h < .5) return vec3(0.); vec2 off = (vec2(fract(h * 37.3), fract(h * 91.7)) - .5) * .7; float r = length(fract(q) - .5 - off); return smoothstep(.1, .03, r) * (.62 + .38 * sin(uTime * (1.4 + h * 3.) + h * 40.)) * mix(vec3(1., .93, .8), vec3(.76, .86, 1.), fract(h * 53.)) * k; }`)
   .replace(/vec3 nightSky\([\s\S]*?return c;\n}/, `vec3 nightSky(vec2 p) { vec4 a = texture2D(uNoise, p * .016); float m = smoothstep(.42, .72, a.r * .7 + a.g * .35); return mix(mix(vec3(.052, .042, .13), vec3(.115, .085, .27), smoothstep(.3, .6, a.g)), vec3(.25, .15, .43), m * .75); }`)
   .replace('vec3 dusk(vec3 day, vec3 nite, float s) {', 'vec3 dusk(vec3 day, vec3 nite, float s) { if (s < .16) return day;') + `
-float sunAt(vec2 p) { return texture2D(uShadow, p / (uWorld * 1.15) + .5).r; }
+float sunAt(vec2 p) { vec2 q = p / (uWorld * 1.15), e = step(abs(q), vec2(.497)); return texture2D(uShadow, q + .5).r * e.x * e.y; }
 float peekV(vec4 c, float bz) { vec2 p = (c.xy / c.w * .5 + .5) * uRes; return bz < uWolf.y + .3 ? 1. : mix(1., smoothstep(uScr.z * .55, uScr.z, distance(p, uScr.xy)) * .95 + .05, uScr.w); }
 ` : '';
 export const COMMON = LITE ? THIN : FULL;

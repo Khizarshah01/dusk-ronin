@@ -12,11 +12,11 @@ const SQ = `
     #endif
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);`;
 // ---------- capsules
-class Bodies {
+export class Bodies {
   constructor(max) {
     this.max = max; const ball = new THREE.IcosahedronGeometry(1, 2), g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', ball.attributes.position); g.setAttribute('iA', this.A = dyn(max, 4)); g.setAttribute('iB', this.B = dyn(max, 4)); g.setAttribute('iC', this.C = dyn(max, 4)); this.u = { uMoon: { value: 0 } };
     const V = `attribute vec4 iA, iB, iC; varying float vL, vSt, vSh; varying vec3 vW; varying vec4 vC; void main() { vec3 ax = iB.xyz - iA.xyz; float L = max(length(ax), 1e-4), t = step(0., dot(position, ax / L)); vec3 w = mix(iA.xyz, iB.xyz, t) + position * mix(iA.w, iB.w, t); vL = dot(position, normalize(vec3(-.55, .8, .2))); vC = iC; vW = w; vSt = texture2D(uStain, wuv(iA.xz)).b; vSh = cloud(iA.xz); ${SQ} }`;
-    const m = new THREE.Mesh(g, mat(V, INK + `uniform float uMoon; varying float vL, vSt, vSh; varying vec3 vW; varying vec4 vC; void main() { float n = texture2D(uNoise, vW.xz * .3 + vW.y * .2).b - .5; if (vC.w < .5) { vec3 k = inkCol(.34 + vL * .26 + n * .3, uMoon, vW.xz); gl_FragColor = vec4(k + vC.rgb, 1.); return; } float l = smoothstep(-.12, .02, vL + n * .3); vec3 d = vC.rgb * mix(uShade * vec3(1.06, 1., .98), uLit, l * (1. - vSh * .8)); gl_FragColor = vec4(dusk(d, nightTint(vC.rgb) * mix(.9, 1.5, l), smoothstep(.35, 1., vSt) * (vC.w > 1.5 ? .3 : .8)), 1.); }`, this.u)); m.frustumCulled = false; this.group = new THREE.Group(); this.group.add(m, caster(g, V, this.u)); this.n = 0;
+    const m = new THREE.Mesh(g, mat(V, INK + `uniform float uMoon; varying float vL, vSt, vSh; varying vec3 vW; varying vec4 vC; void main() { float n = texture2D(uNoise, vW.xz * .3 + vW.y * .2).b - .5; if (vC.w < .5) { vec3 k = inkCol(.34 + vL * .26 + n * .3, uMoon, vW.xz); gl_FragColor = vec4(k + vC.rgb, 1.); return; } if (vC.w > 2.5) { gl_FragColor = vec4(vC.rgb, 1.); return; } float l = smoothstep(-.12, .02, vL + n * .3); vec3 d = vC.rgb * mix(uShade * vec3(1.06, 1., .98), uLit, l * (1. - vSh * .8)); gl_FragColor = vec4(dusk(d, nightTint(vC.rgb) * mix(.9, 1.5, l), smoothstep(.35, 1., vSt) * (vC.w > 1.5 ? .3 : .8)), 1.); }`, this.u)); m.frustumCulled = false; this.group = new THREE.Group(); this.group.add(m, caster(g, V, this.u)); this.n = 0;
   }
   put(a, b, ra, rb, c, mode = 1) { const i = this.n * 4; if (this.n >= this.max) return; this.n++; const A = this.A.array, B = this.B.array, C = this.C.array; A[i] = a[0]; A[i + 1] = a[1]; A[i + 2] = a[2]; A[i + 3] = ra; B[i] = b[0]; B[i + 1] = b[1]; B[i + 2] = b[2]; B[i + 3] = rb; C[i] = c[0]; C[i + 1] = c[1]; C[i + 2] = c[2]; C[i + 3] = mode; }
   flush() { this.g.instanceCount = this.n; this.A.needsUpdate = this.B.needsUpdate = this.C.needsUpdate = true; this.n = 0; }
@@ -89,6 +89,7 @@ class Ribbon {
 // ---------- poses. x forward, y up, z to his right.
 //            hip y,x  bend twist  right hand        left hand         sword yaw,pitch  left foot        right foot       head
 const POSE = {
+  kneel:  [.5, -.06, .46, -.1,  .5, .98, .06,   .44, 1.04, -.06,  .1, -1.42,   .42, 0, -.2,  -.5, .04, .2,  .5],
   rest:   [.92, 0, .05, -.08,  .10, .86, .33,   .17, 1.0, -.25,  .4, -.5,   .10, 0, -.14,  -.08, 0, .16,  0],
   ready:  [.83, -.04, .12, .42,  .30, .98, .40,   .14, .99, -.27,  .62, -.36,   .40, 0, -.17,  -.36, 0, .26,  -.3],
   run:    [.82, 0, .66, .12,  -.30, .92, .40,   -.02, .96, -.30,  2.72, .1,   0, 0, -.12,  0, 0, .12,  0],
